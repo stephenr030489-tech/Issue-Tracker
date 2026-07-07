@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Identity & access ----------
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  roles          UserRole[]
+  groups         GroupMember[]
+  projectMembers ProjectMember[]
+  issuesReported Issue[]         @relation("reporter")
+  issuesAssigned Issue[]         @relation("assignee")
+  comments       Comment[]
+  activity       ActivityLog[]
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  // e.g. ["manage_users","manage_roles","manage_groups","manage_projects",
+  //       "create_issue","edit_any_issue","delete_issue","comment"]
+  permissions String[]
+  isSystem    Boolean  @default(false) // true for the built-in Admin role
+  createdAt   DateTime @default(now())
+
+  users UserRole[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model Group {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  members  GroupMember[]
+  projects ProjectGroup[]
+}
+
+model GroupMember {
+  groupId String
+  userId  String
+  group   Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+}
+
+// ---------- Projects & issues ----------
+
+model Project {
+  id        String   @id @default(cuid())
+  key       String   @unique // short code, e.g. "ENG"
+  name      String
+  createdAt DateTime @default(now())
+
+  members ProjectMember[]
+  groups  ProjectGroup[]
+  issues  Issue[]
+}
+
+model ProjectMember {
+  projectId String
+  userId    String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+}
+
+model ProjectGroup {
+  projectId String
+  groupId   String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  group     Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, groupId])
+}
+
+enum IssueStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+enum IssuePriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum IssueType {
+  TASK
+  BUG
+  STORY
+}
+
+model Issue {
+  id          String        @id @default(cuid())
+  number      Int
+  title       String
+  description String?
+  status      IssueStatus   @default(TODO)
+  priority    IssuePriority @default(MEDIUM)
+  type        IssueType     @default(TASK)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  projectId  String
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  reporterId String
+  reporter   User   @relation("reporter", fields: [reporterId], references: [id])
+
+  assigneeId String?
+  assignee   User?   @relation("assignee", fields: [assigneeId], references: [id])
+
+  comments Comment[]
+  activity ActivityLog[]
+
+  @@unique([projectId, number])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  body      String
+  createdAt DateTime @default(now())
+
+  issueId String
+  issue   Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  action    String   // e.g. "created", "status_changed", "assigned", "commented"
+  detail    String?
+  createdAt DateTime @default(now())
+
+  issueId String
+  issue   Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+// ---------- Integrations (phase 2) ----------
+
+model Integration {
+  id        String   @id @default(cuid())
+  kind      String   // "slack" | "teams" | "email"
+  config    Json     // e.g. { "webhookUrl": "..." } or { "smtpFrom": "..." }
+  enabled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
